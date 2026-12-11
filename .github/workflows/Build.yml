@@ -51,6 +51,8 @@ jobs:
 
       - name: Configure ReSukiSU v4.2.0-rc3
         run: |
+          git -C KernelSU fetch --depth 1 origin tag v4.2.0-rc3
+          git -C KernelSU checkout v4.2.0-rc3
           test "$(git -C KernelSU rev-parse HEAD)" = "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb"
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
