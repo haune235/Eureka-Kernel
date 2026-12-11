@@ -1,4 +1,4 @@
-name: Build Eureka kernel (a10) - clang 18 + ReSukiSU
+name: Build Eureka kernel - clang 18 + ReSukiSU 4.2.0-rc3
 
 on:
   workflow_dispatch:
@@ -8,9 +8,16 @@ on:
         required: true
         default: "R15-Next"
       target:
-        description: "Device target (leave as a10)"
+        description: "Device target"
+        type: choice
         required: true
         default: "a10"
+        options:
+          - a10
+          - a20
+          - a30
+          - a30s
+          - a40
       no_ksu:
         description: "Build WITHOUT KernelSU"
         type: boolean
@@ -65,6 +72,9 @@ jobs:
           fi
 
       - name: Build the kernel
+        env:
+          TARGET: ${{ inputs.target }}
+          NO_KSU: ${{ inputs.no_ksu }}
         run: |
           set -euxo pipefail
           export ARCH=arm64
@@ -72,17 +82,33 @@ jobs:
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
           export KBUILD_BUILD_USER=Eureka
           export KBUILD_BUILD_HOST=Eureka.org
-          export LOCALVERSION=-R15-Next-ReSukiSU
+          export LOCALVERSION=-NguyenKhanhHau-ReSukiSU-4.2.0-rc3
           export LD_LIBRARY_PATH="$PWD/toolchain/lib:${LD_LIBRARY_PATH:-}"
           export PATH="$PWD/toolchain/bin:$PATH"
 
-          make O=out ARCH=arm64 exynos7885-a10_defconfig
-          if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then
+          case "$TARGET" in
+            a10) DEFCONFIG=exynos7885-a10_defconfig ;;
+            a20) DEFCONFIG=exynos7885-a20_defconfig ;;
+            a30) DEFCONFIG=exynos7885-a30_defconfig ;;
+            a30s) DEFCONFIG=exynos7885-a30s_defconfig ;;
+            a40) DEFCONFIG=exynos7885-a40_defconfig ;;
+            *) echo "Unsupported device target: $TARGET" >&2; exit 1 ;;
+          esac
+
+          make O=out ARCH=arm64 "$DEFCONFIG"
+          if [ "$NO_KSU" = "true" ]; then
             scripts/config --file out/.config -d KSU -d KSU_MANUAL_HOOK -d KSU_TRACEPOINT_HOOK
           else
-            scripts/config --file out/.config -e KSU -e KSU_MANUAL_HOOK -d KSU_TRACEPOINT_HOOK
+            scripts/config --file out/.config \
+              -e KSU \
+              -e KSU_MANUAL_HOOK \
+              -d KSU_TRACEPOINT_HOOK \
+              -e KSU_MANUAL_HOOK_AUTO_SETUID_HOOK \
+              -e KSU_MANUAL_HOOK_AUTO_INITRC_HOOK \
+              -e KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
           fi
           make O=out ARCH=arm64 olddefconfig
+          grep -q '^CONFIG_KSU=y$' out/.config || [ "$NO_KSU" = "true" ]
           make -j"$(nproc)" O=out \
             ARCH=arm64 \
             LLVM=1 LLVM_IAS=1 \
@@ -95,12 +121,13 @@ jobs:
 
           test -f out/arch/arm64/boot/Image
           test -f out/arch/arm64/boot/dtbo.img
+          grep -Fq '#define UTS_RELEASE "4.4.302-p6-NguyenKhanhHau-ReSukiSU-4.2.0-rc3"' out/include/generated/utsrelease.h
           cp out/arch/arm64/boot/Image AnyKernel3/Image
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
           cd AnyKernel3
           KSU_SUFFIX=reSukiSU-v4.2.0-rc3
-          if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then KSU_SUFFIX=no-KSU; fi
-          zip -r -q "../Eureka_A10_R15-Next_${KSU_SUFFIX}_Clang18.zip" .
+          if [ "$NO_KSU" = "true" ]; then KSU_SUFFIX=no-KSU; fi
+          zip -r -q "../Eureka_${TARGET}_${KSU_SUFFIX}_Clang18.zip" .
 
       - name: Show the kernel version that was built
         continue-on-error: true
