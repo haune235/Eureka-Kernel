@@ -7,17 +7,6 @@ on:
         description: "Branch to build (leave as is)"
         required: true
         default: "R15-Next"
-      target:
-        description: "Device target"
-        type: choice
-        required: true
-        default: "a10"
-        options:
-          - a10
-          - a20
-          - a30
-          - a30s
-          - a40
       no_ksu:
         description: "Build WITHOUT KernelSU"
         type: boolean
@@ -28,6 +17,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [a10, a20, a30, a30s, a40]
     steps:
       - name: Check out the kernel source
         uses: actions/checkout@v4
@@ -73,7 +66,7 @@ jobs:
 
       - name: Build the kernel
         env:
-          TARGET: ${{ inputs.target }}
+          TARGET: ${{ matrix.target }}
           NO_KSU: ${{ inputs.no_ksu }}
         run: |
           set -euxo pipefail
@@ -139,7 +132,7 @@ jobs:
       - name: Upload the flashable zip
         uses: actions/upload-artifact@v4
         with:
-          name: Eureka-${{ github.event.inputs.target }}-kernel-zip
+          name: Eureka-${{ matrix.target }}-kernel-zip
           path: Eureka_*.zip
           if-no-files-found: error
           retention-days: 30
