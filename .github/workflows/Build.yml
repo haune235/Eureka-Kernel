@@ -1,4 +1,4 @@
-name: Build Eureka kernel (a10) - clang 18
+name: Build Eureka kernel (a10) - clang 18 + ReSukiSU
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ on:
         description: "Build WITHOUT KernelSU"
         type: boolean
         required: false
-        default: true
+        default: false
 
 jobs:
   build:
@@ -35,6 +35,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
             build-essential bc flex bison libssl-dev libelf-dev \
             libncurses-dev python3 python3-venv python3-pip \
             zip unzip cpio lz4 xz-utils device-tree-compiler git git-lfs
@@ -48,18 +49,56 @@ jobs:
           toolchain/bin/clang --version
           toolchain/bin/ld.lld --version
 
-      - name: Install kernelbuild_common
+      - name: Configure ReSukiSU v4.2.0-rc3
         run: |
-          python3 -m venv .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install "git+https://github.com/Roynas-Android-Playground/kernelbuild_common@ce00487215da2e3c7864ade070dac75f21255100"
+          test "$(git -C KernelSU rev-parse HEAD)" = "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb"
+          ln -sfn ../KernelSU/kernel drivers/kernelsu
+          grep -q 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile
+          grep -q 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+
+          if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then
+            echo "Building without ReSukiSU"
+          else
+            echo "Building with ReSukiSU v4.2.0-rc3"
+          fi
 
       - name: Build the kernel
         run: |
-          set -o pipefail
-          ARGS="--target ${{ github.event.inputs.target }}"
-          if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then ARGS="$ARGS --no-ksu"; fi
-          .venv/bin/python build_kernel.py $ARGS 2>&1 | tee build-summary.log
+          set -euxo pipefail
+          export ARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          export KBUILD_BUILD_USER=Eureka
+          export KBUILD_BUILD_HOST=Eureka.org
+          export LOCALVERSION=-R15-Next-ReSukiSU
+          export LD_LIBRARY_PATH="$PWD/toolchain/lib:${LD_LIBRARY_PATH:-}"
+          export PATH="$PWD/toolchain/bin:$PATH"
+
+          make O=out ARCH=arm64 exynos7885-a10_defconfig
+          if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then
+            scripts/config --file out/.config -d KSU -d KSU_MANUAL_HOOK -d KSU_TRACEPOINT_HOOK
+          else
+            scripts/config --file out/.config -e KSU -e KSU_MANUAL_HOOK -d KSU_TRACEPOINT_HOOK
+          fi
+          make O=out ARCH=arm64 olddefconfig
+          make -j"$(nproc)" O=out \
+            ARCH=arm64 \
+            LLVM=1 LLVM_IAS=1 \
+            AR=llvm-ar NM=llvm-nm LD=ld.lld OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image dtbo.img 2>&1 | tee build-summary.log
+
+          test -f out/arch/arm64/boot/Image
+          test -f out/arch/arm64/boot/dtbo.img
+          cp out/arch/arm64/boot/Image AnyKernel3/Image
+          cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
+          cd AnyKernel3
+          KSU_SUFFIX=reSukiSU-v4.2.0-rc3
+          if [ "${{ github.event.inputs.no_ksu }}" = "true" ]; then KSU_SUFFIX=no-KSU; fi
+          zip -r -q "../Eureka_A10_R15-Next_${KSU_SUFFIX}_Clang18.zip" .
 
       - name: Show the kernel version that was built
         continue-on-error: true
