@@ -76,6 +76,7 @@ jobs:
           export KBUILD_BUILD_USER=Eureka
           export KBUILD_BUILD_HOST=Eureka.org
           export LOCALVERSION=-NguyenKhanhHau-ReSukiSU-4.2.0-rc3
+          export KERNEL_LOCALVERSION_NO_BRANCH=1
           export LD_LIBRARY_PATH="$PWD/toolchain/lib:${LD_LIBRARY_PATH:-}"
           export PATH="$PWD/toolchain/bin:$PATH"
 
@@ -114,6 +115,7 @@ jobs:
 
           test -f out/arch/arm64/boot/Image
           test -f out/arch/arm64/boot/dtbo.img
+          cat out/include/generated/utsrelease.h
           grep -Fq '#define UTS_RELEASE "4.4.302-p6-NguyenKhanhHau-ReSukiSU-4.2.0-rc3"' out/include/generated/utsrelease.h
           cp out/arch/arm64/boot/Image AnyKernel3/Image
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/dtbo.img
